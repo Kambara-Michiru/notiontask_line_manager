@@ -134,6 +134,51 @@ function taskCardMessage_(t, pos, total) {
   };
 }
 
+/**
+ * inbox整理用のカード（Flex Message、1枚）。
+ * taskCardMessage_ と同じ逐次処理型だが、ボタンは行き先の振り分け。
+ * postback は action=clarify で、完了・延期用の action とは分けてある
+ * （押し間違えで inbox のタスクが done になったり着手日が変わったりしない）。
+ */
+function inboxCardMessage_(t, pos, total) {
+  var ref = '&id=' + t.id + '&pos=' + pos;
+  var short = clip_(t.title, 20);
+  function btn(style, label, to, display) {
+    return {
+      type: 'button', style: style, height: 'sm',
+      action: {
+        type: 'postback', label: label,
+        data: 'action=clarify&to=' + to + ref,
+        displayText: display,
+      },
+    };
+  }
+  return {
+    type: 'flex',
+    altText: 'inbox ' + (pos + 1) + '/' + total + ': ' + clip_(t.title, 40),
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: {
+        type: 'box', layout: 'vertical', spacing: 'sm',
+        contents: [
+          { type: 'text', text: '📥 inbox ' + (pos + 1) + ' / ' + total, size: 'xs', color: '#999999' },
+          { type: 'text', text: clip_(t.title, 100), weight: 'bold', size: 'sm', wrap: true },
+        ],
+      },
+      footer: {
+        type: 'box', layout: 'vertical', spacing: 'sm',
+        contents: [
+          btn('primary', '▶ next へ', 'next', '「' + short + '」は next'),
+          btn('secondary', '💤 someday へ', 'someday', '「' + short + '」は someday'),
+          btn('secondary', '🗑 trash へ', 'trash', '「' + short + '」は trash'),
+          btn('link', '⏩ スキップ（あとで判断）', 'skip', 'スキップ'),
+        ],
+      },
+    },
+  };
+}
+
 /** 番号付き一覧テキストを組み立てる */
 function buildListText_(tasks, withBadge) {
   return tasks.map(function (t, i) {

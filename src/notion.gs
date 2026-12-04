@@ -1,7 +1,7 @@
 /**
  * notion.gs — Notion APIラッパ
  *
- * query（今日のタスク取得）/ markDone / snooze / createInbox
+ * query（今日のタスク・inbox取得）/ markDone / setStatus / snooze / createInbox
  */
 
 function notionFetch_(path, method, payload) {
@@ -58,10 +58,34 @@ function toTask_(page) {
   };
 }
 
+/**
+ * status = inbox のタスクを古い順（作成日時の昇順）に取得する。
+ * @return {{tasks: Array<Object>, count: number, more: boolean}}
+ *   tasks は先頭 limit 件、count は取得できた総数（100件で打ち切り）、
+ *   more は100件を超えて残っているか。
+ */
+function fetchInboxTasks(limit) {
+  var body = notionFetch_('/databases/' + NOTION_DATABASE_ID + '/query', 'post', {
+    filter: { property: PROP.status, status: { equals: STATUS.inbox } },
+    sorts: [{ timestamp: 'created_time', direction: 'ascending' }],
+    page_size: 100,
+  });
+  return {
+    tasks: body.results.slice(0, limit).map(toTask_),
+    count: body.results.length,
+    more: !!body.has_more,
+  };
+}
+
 /** status を done に更新（すでにdoneでも壊れない） */
 function markDone(pageId) {
+  setStatus(pageId, STATUS.done);
+}
+
+/** status を任意の値に更新（同じ値の再書き込みでも壊れない） */
+function setStatus(pageId, statusName) {
   var properties = {};
-  properties[PROP.status] = { status: { name: STATUS.done } };
+  properties[PROP.status] = { status: { name: statusName } };
   notionFetch_('/pages/' + pageId, 'patch', { properties: properties });
 }
 

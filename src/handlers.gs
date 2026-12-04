@@ -75,12 +75,55 @@ function handlePostback_(ev) {
     return;
   }
 
+  // inbox整理: 行き先（next / someday / trash）を決める、またはスキップ
+  if (data.action === 'clarify') {
+    handleClarify_(ev.replyToken, data);
+    return;
+  }
+
   // スキップ: Notionは触らず次のカードへ
   if (data.action === 'skip') {
     var r4 = updateListState_(data.id, 'skipped');
     replyAction_(ev.replyToken, '⏩ スキップ: ' + titleOr_(r4), r4);
     return;
   }
+}
+
+var CLARIFY_LABEL = {
+  next: '▶ next へ',
+  someday: '💤 someday へ',
+  trash: '🗑 trash へ',
+  skip: '⏩ スキップ',
+};
+
+/**
+ * inboxカードのボタン処理。next一覧（LAST_LIST）とは別の INBOX_LIST で進行を管理するので、
+ * 整理の途中でも「2」などの番号コマンドは next 一覧を指したままになる。
+ */
+function handleClarify_(replyToken, data) {
+  var to = data.to;
+  if (to !== 'skip' && !CLARIFY_TO[to]) return;
+
+  var r = updateListState_(data.id, to === 'skip' ? 'skipped' : 'done', SP_KEY_INBOX_LIST);
+  replyClarify_(replyToken, CLARIFY_LABEL[to] + ': ' + titleOr_(r), r);
+  if (to !== 'skip') {
+    notionAfterReply_(function () { setStatus(data.id, CLARIFY_TO[to]); }, r);
+  }
+}
+
+/** inbox整理の返信: 確認テキスト + 次のinboxカード。次が無ければ締めの文面。 */
+function replyClarify_(replyToken, headline, r) {
+  if (r.remaining === 0) {
+    var closing = r.skipped > 0
+      ? '今回はここまで。スキップした ' + r.skipped + ' 件は inbox に残ってる。'
+      : '今回の分は振り分け完了。おつかれ！';
+    lineReply(replyToken, [textMessage_(headline + '\n' + closing)]);
+    return;
+  }
+  lineReply(replyToken, [
+    textMessage_(headline + '\n残り ' + r.remaining + ' / ' + r.total + ' 件。'),
+    inboxCardMessage_(r.next, r.nextPos, r.total),
+  ]);
 }
 
 function titleOr_(r) {
@@ -130,6 +173,7 @@ function replyAction_(replyToken, headline, r) {
 // ============================================================
 
 var LIST_KEYWORDS_RE = /^(リスト|りすと|list|今日|きょう|いま|今|タスク)$/i;
+var INBOX_KEYWORDS_RE = /^(整理|せいり|inbox|インボックス)$/i;
 var GREETING_RE = /^(おはよう?|おやすみ|こんにちは|こんばんは|ありがとう?|おつかれ(さま)?|お疲れ(様|さま)?|うん|はい|ok|おけ|りょ(うかい)?|了解|やあ|ういっす|よろしく)[!！～〜。.]?$/i;
 var DONE_WORDS_RE = /^(完了|done|終わった|おわった|終わり|おわり|済み?|すんだ|できた|やった)$/i;
 
@@ -159,6 +203,12 @@ function resolveSnoozeDate_(word) {
 
 function handleText_(ev) {
   var raw = ev.message.text.trim();
+
+  // inbox整理の開始
+  if (INBOX_KEYWORDS_RE.test(raw)) {
+    replyInboxStart_(ev.replyToken);
+    return;
+  }
 
   // F-5: 一覧の再送
   if (LIST_KEYWORDS_RE.test(raw)) {
@@ -215,6 +265,30 @@ function replyCurrentList_(replyToken) {
   ]);
 }
 
+/** inbox を古い順に取得し、概要テキスト+最初のカードを返信する */
+function replyInboxStart_(replyToken) {
+  var inbox = fetchInboxTasks(MAX_INBOX);
+  saveLastList_(inbox.tasks, SP_KEY_INBOX_LIST);
+  if (!inbox.tasks.length) {
+    lineReply(replyToken, [textMessage_('inbox は空っぽ。すっきり！')]);
+    return;
+  }
+  var head = 'inbox に ' + inboxCountText_(inbox) + '件。';
+  if (inbox.count > inbox.tasks.length) {
+    head += '古い順に ' + inbox.tasks.length + ' 件ずつ聞くね（残りは次の「整理」で）。';
+  } else {
+    head += '古い順に1件ずつ聞くね。';
+  }
+  lineReply(replyToken, [
+    textMessage_(head + '\n\n▶ next: 近いうちにやる\n💤 someday: いつかやるかも\n🗑 trash: やらない\n⏩ スキップ: 今は決めない'),
+    inboxCardMessage_(inbox.tasks[0], 0, inbox.tasks.length),
+  ]);
+}
+
+function inboxCountText_(inbox) {
+  return inbox.count + (inbox.more ? '+' : '') + ' ';
+}
+
 /**
  * 番号 → pageId を対応表から引いて、まとめて done / 延期する。
  * @param {?string} snoozeDate 延期先の日付。nullなら完了扱い。
@@ -265,6 +339,7 @@ function completeByNumbers_(replyToken, nums, snoozeDate) {
 function usageText_() {
   return '使い方:\n' +
     '・「リスト」→ 今日のタスク一覧（カード付き）\n' +
+    '・「整理」→ inbox を1件ずつ next / someday / trash に振り分け\n' +
     '・番号（例: 2 / 1 3 5）→ 完了\n' +
     '・番号+延期先（例: 2 明日 / 4 来週 / 3 金曜）→ 着手日を変更\n' +
     '・それ以外の文 → Notionのinboxに追加';
@@ -274,19 +349,20 @@ function usageText_() {
 // 番号対応表（ScriptPropertiesに保持、LockServiceで保護）
 // ============================================================
 
-function saveLastList_(tasks) {
+/** @param {string=} key 保存先キー。省略時は next 一覧（SP_KEY_LAST_LIST） */
+function saveLastList_(tasks, key) {
   var slim = tasks.map(function (t) { return { id: t.id, title: t.title }; });
   withLock_(function () {
     PropertiesService.getScriptProperties().setProperty(
-      SP_KEY_LAST_LIST,
+      key || SP_KEY_LAST_LIST,
       JSON.stringify({ at: Date.now(), items: slim })
     );
   });
 }
 
 /** @return {{at: number, items: Array<{id: string, title: string}>}} */
-function loadLastList_() {
-  var raw = PropertiesService.getScriptProperties().getProperty(SP_KEY_LAST_LIST);
+function loadLastList_(key) {
+  var raw = PropertiesService.getScriptProperties().getProperty(key || SP_KEY_LAST_LIST);
   if (!raw) return { at: 0, items: [] };
   var parsed = JSON.parse(raw);
   // 旧形式（配列のみ）が残っていても壊れないように
@@ -306,10 +382,11 @@ function loadLastList_() {
  * @return {{title:string, remaining:number, skipped:number, total:number,
  *           next:?Object, nextPos:number}}
  */
-function updateListState_(pageId, state) {
+function updateListState_(pageId, state, key) {
+  key = key || SP_KEY_LAST_LIST;
   var out = { title: '', remaining: 0, skipped: 0, total: 0, next: null, nextPos: -1 };
   withLock_(function () {
-    var saved = loadLastList_();
+    var saved = loadLastList_(key);
     var pos = -1;
     saved.items.forEach(function (t, i) {
       if (t.id === pageId) {
@@ -319,7 +396,7 @@ function updateListState_(pageId, state) {
       }
     });
     PropertiesService.getScriptProperties().setProperty(
-      SP_KEY_LAST_LIST, JSON.stringify(saved)
+      key, JSON.stringify(saved)
     );
 
     out.total = saved.items.length;

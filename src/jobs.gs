@@ -33,7 +33,7 @@ function pushEvening() {
   var tasks = fetchTodayTasks();
 
   if (tasks.length === 0) {
-    linePush([textMessage_('next は空っぽ。今日はおつかれさま。')]);
+    linePush([textMessage_('next は空っぽ。今日はおつかれさま。' + inboxNote_())]);
     return;
   }
 
@@ -41,7 +41,23 @@ function pushEvening() {
 
   linePush([
     textMessage_('これ、終わった？ 1件ずつ聞くね。\n\n' + buildListText_(tasks, false) +
-      '\n\nカードのボタンで返すか、番号でも操作できるよ（「1 3 5」でまとめて完了、「2 来週」で延期）。'),
+      '\n\nカードのボタンで返すか、番号でも操作できるよ（「1 3 5」でまとめて完了、「2 来週」で延期）。' +
+      inboxNote_()),
     taskCardMessage_(tasks[0], 0, tasks.length),
   ]);
+}
+
+/**
+ * 夜の通知に添える inbox 件数の一文。0件なら空文字。
+ * 取得に失敗しても本体の通知は送りたいので、例外はログだけにして空文字を返す。
+ */
+function inboxNote_() {
+  try {
+    var inbox = fetchInboxTasks(0);
+    if (!inbox.count) return '';
+    return '\n\n📥 inbox に ' + inboxCountText_(inbox) + '件たまってる。「整理」って送ると1件ずつ振り分けられるよ。';
+  } catch (err) {
+    console.error('inbox件数の取得に失敗: ' + (err && err.message ? err.message : err));
+    return '';
+  }
 }

@@ -22,21 +22,34 @@ var PROP = {
 // statusの選択肢名
 var STATUS = {
   inbox: 'inbox',
+  someday: 'someday/maybe',
   next: 'next',
+  waiting: 'waiting',
   done: 'done',
+  trash: 'trash',
+};
+
+// inbox整理（「整理」コマンド）でカードから選べる行き先
+// postback の to= の値 → status名
+var CLARIFY_TO = {
+  next: STATUS.next,
+  someday: STATUS.someday,
+  trash: STATUS.trash,
 };
 
 var PRIORITY_HIGH = '高';
 
 // ---- 動作パラメータ ----
 var TZ = 'Asia/Tokyo';
-var MAX_TASKS = 12;                       // Flexカルーセルの最大バブル数に合わせる
+var MAX_TASKS = 12;                       // 1回の一覧に出す最大件数
+var MAX_INBOX = 12;                       // 「整理」1回で出す inbox の最大件数（古い順）
 var LIST_TTL_MS = 6 * 60 * 60 * 1000;     // 番号対応表の有効期間（6時間）
 var TITLE_CLIP = 40;                      // 一覧内タイトルの最大文字数
 var TEXT_LIMIT = 4900;                    // LINEテキスト上限5000に対する安全マージン
 
 // ---- ScriptProperties のキー ----
-var SP_KEY_LAST_LIST = 'LAST_LIST';
+var SP_KEY_LAST_LIST = 'LAST_LIST';     // next 一覧（番号コマンドが参照する）
+var SP_KEY_INBOX_LIST = 'INBOX_LIST';   // inbox整理の進行状態（番号コマンドとは独立）
 
 /**
  * スクリプトプロパティから必須値を読む。未設定なら原因が分かるエラーを投げる。
