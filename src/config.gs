@@ -43,6 +43,7 @@ var PRIORITY_HIGH = '高';
 var TZ = 'Asia/Tokyo';
 var MAX_TASKS = 12;                       // 1回の一覧に出す最大件数
 var MAX_INBOX = 12;                       // 「整理」1回で出す inbox の最大件数（古い順）
+var DAILY_INBOX = 3;                      // 朝夜の通知で自動的に出す inbox の件数（習慣化のため少なめ）
 var LIST_TTL_MS = 6 * 60 * 60 * 1000;     // 番号対応表の有効期間（6時間）
 var TITLE_CLIP = 40;                      // 一覧内タイトルの最大文字数
 var TEXT_LIMIT = 4900;                    // LINEテキスト上限5000に対する安全マージン

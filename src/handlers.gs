@@ -160,7 +160,14 @@ function replyAction_(replyToken, headline, r) {
     var closing = r.skipped > 0
       ? '一旦ここまで。スキップした ' + r.skipped + ' 件は、また次の通知で聞くね。'
       : '今日の分は全部さばけた。おつかれ！';
-    messages.push(textMessage_(headline + '\n' + closing));
+    // 夜の通知から始まった一覧なら、続けて inbox 整理へ（1回だけ）
+    var inbox = r.chainInbox ? startInboxSession_(DAILY_INBOX) : null;
+    if (inbox) {
+      messages.push(textMessage_(headline + '\n' + closing + '\n\n' + inboxIntro_(inbox, '最後に inbox 整理')));
+      messages.push(inbox.card);
+    } else {
+      messages.push(textMessage_(headline + '\n' + closing));
+    }
   } else {
     messages.push(textMessage_(headline + '\n残り ' + r.remaining + ' / ' + r.total + ' 件。'));
     messages.push(taskCardMessage_(r.next, r.nextPos, r.total));
@@ -349,13 +356,18 @@ function usageText_() {
 // 番号対応表（ScriptPropertiesに保持、LockServiceで保護）
 // ============================================================
 
-/** @param {string=} key 保存先キー。省略時は next 一覧（SP_KEY_LAST_LIST） */
-function saveLastList_(tasks, key) {
+/**
+ * @param {string=} key 保存先キー。省略時は next 一覧（SP_KEY_LAST_LIST）
+ * @param {Object=} extra 一緒に保存するフラグ（例: { chainInbox: true }）
+ */
+function saveLastList_(tasks, key, extra) {
   var slim = tasks.map(function (t) { return { id: t.id, title: t.title }; });
+  var data = { at: Date.now(), items: slim };
+  Object.keys(extra || {}).forEach(function (k) { data[k] = extra[k]; });
   withLock_(function () {
     PropertiesService.getScriptProperties().setProperty(
       key || SP_KEY_LAST_LIST,
-      JSON.stringify({ at: Date.now(), items: slim })
+      JSON.stringify(data)
     );
   });
 }
@@ -384,7 +396,7 @@ function loadLastList_(key) {
  */
 function updateListState_(pageId, state, key) {
   key = key || SP_KEY_LAST_LIST;
-  var out = { title: '', remaining: 0, skipped: 0, total: 0, next: null, nextPos: -1 };
+  var out = { title: '', remaining: 0, skipped: 0, total: 0, next: null, nextPos: -1, chainInbox: false };
   withLock_(function () {
     var saved = loadLastList_(key);
     var pos = -1;
@@ -395,6 +407,12 @@ function updateListState_(pageId, state, key) {
         out.title = t.title;
       }
     });
+    // 一覧を全部さばいた瞬間に1回だけ inbox 整理へつなぐ（古いカードの再タップで二重に始めない）
+    var anyOpen = saved.items.some(function (t) { return !t.st; });
+    if (!anyOpen && saved.chainInbox) {
+      out.chainInbox = true;
+      saved.chainInbox = false;
+    }
     PropertiesService.getScriptProperties().setProperty(
       key, JSON.stringify(saved)
     );
